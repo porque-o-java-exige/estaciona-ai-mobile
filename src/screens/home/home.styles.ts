@@ -129,9 +129,9 @@ export const MapWrapper = styled.View`
   margin-bottom: 20px;
 `;
 
-export const PinImage = styled.Image`
-  width: 14px;
-  height: 14px;
+export const PinImage = styled.Image<{ $size?: number }>`
+  width: ${({ $size }) => `${$size ?? 35}px`};
+  height: ${({ $size }) => `${$size ?? 35}px`};
 `;
 
 export const RecenterButton = styled.TouchableOpacity`
@@ -386,4 +386,77 @@ export const FilterActionsRow = styled.View`
   flex-direction: row;
   gap: 10px;
   margin-top: 4px;
+`;
+
+export const AutocompleteWrapper = styled.View`
+  position: relative;
+  z-index: 30;
+`;
+
+export const SuggestionsDropdown = styled.View`
+  position: absolute;
+  top: 50px;
+  left: 20px;
+  right: 20px;
+  background-color: #ffffff;
+  border-radius: 14px;
+  border-width: 1px;
+  border-color: #e2e8f0;
+  padding-vertical: 6px;
+  elevation: 8;
+  shadow-color: #0f172a;
+  shadow-offset: 0px 6px;
+  shadow-opacity: 0.12;
+  shadow-radius: 12px;
+  z-index: 40;
+`;
+
+export const SuggestionSectionLabel = styled.Text`
+  font-family: ${({ theme }) => theme.fonts.bold};
+  font-size: 11px;
+  color: #64748b;
+  text-transform: uppercase;
+  padding-horizontal: 14px;
+  padding-top: 6px;
+  padding-bottom: 4px;
+`;
+
+export const SuggestionItem = styled.TouchableOpacity`
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-horizontal: 14px;
+  padding-vertical: 10px;
+`;
+
+export const SuggestionIcon = styled.Image`
+  width: 18px;
+  height: 18px;
+`;
+
+export const SuggestionTextCol = styled.View`
+  flex: 1;
+`;
+
+export const SuggestionTitle = styled.Text.attrs({
+  numberOfLines: 1,
+})`
+  font-family: ${({ theme }) => theme.fonts.medium};
+  font-size: 13px;
+  color: #0f172a;
+`;
+
+export const SuggestionSubtitle = styled.Text.attrs({
+  numberOfLines: 1,
+})`
+  font-family: ${({ theme }) => theme.fonts.regular};
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+`;
+
+export const SuggestionDivider = styled.View`
+  height: 1px;
+  background-color: #f1f5f9;
+  margin-vertical: 4px;
 `;
