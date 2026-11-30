@@ -76,7 +76,7 @@ export const Dot = styled.View<{ $active: boolean }>`
   height: ${({ $active }) => ($active ? 10 : 8)}px;
   border-radius: 5px;
   background-color: ${({ $active }) =>
-    $active ? '#0F172A' : 'rgba(255, 255, 255, 0.85)'};
+    $active ? '#072f8c' : 'rgba(255, 255, 255, 0.85)'};
   border-width: 1px;
   border-color: #ffffff;
 `;
