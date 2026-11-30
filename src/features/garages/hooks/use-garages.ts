@@ -16,7 +16,7 @@ export function useCreateGarage() {
     mutationFn: garageService.createGarage,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['owner-garages'] });
-      void queryClient.invalidateQueries({ queryKey: ['garages'] });
+      void queryClient.invalidateQueries({ queryKey: ['nearby-garages'] });
     },
   });
 }
@@ -31,9 +31,12 @@ export function useUpdateGarage() {
   >({
     mutationFn: ({ garageId, payload }) =>
       garageService.updateGarage(garageId, payload),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['owner-garages'] });
-      void queryClient.invalidateQueries({ queryKey: ['garages'] });
+      void queryClient.invalidateQueries({ queryKey: ['nearby-garages'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['garage-detail', variables.garageId],
+      });
     },
   });
 }
@@ -45,7 +48,7 @@ export function useDeleteGarage() {
     mutationFn: garageService.deleteGarage,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['owner-garages'] });
-      void queryClient.invalidateQueries({ queryKey: ['garages'] });
+      void queryClient.invalidateQueries({ queryKey: ['nearby-garages'] });
     },
   });
 }
