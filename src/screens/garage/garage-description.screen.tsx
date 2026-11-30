@@ -102,7 +102,6 @@ export default function GarageDescriptionScreen() {
   const [quickPlate, setQuickPlate] = useState('');
   const [hourlyUnits, setHourlyUnits] = useState(2);
 
-  // Estado do calendário mensal (para reservas DAILY)
   const today = useMemo(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -661,6 +660,7 @@ export default function GarageDescriptionScreen() {
           </S.ModalCard>
         </S.ModalBackdrop>
       </Modal>
+      
     </S.Container>
   );
 }
