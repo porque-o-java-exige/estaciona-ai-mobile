@@ -11,11 +11,15 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import Constants from 'expo-constants';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from 'styled-components/native';
 
+import { env } from '@/config/env';
+import { formatCanonicalAddress } from '@/utils/address-normalizer';
 import { useEnrichedBookings } from '@/features/bookings/hooks/use-bookings';
 import {
   useCreateGarage,
@@ -23,7 +27,10 @@ import {
   useOwnerGarages,
   useUpdateGarage,
 } from '@/features/garages/hooks/use-garages';
-import { garageService } from '@/features/garages/services/garage.service';
+import {
+  garageService,
+  LocalImageAsset,
+} from '@/features/garages/services/garage.service';
 import { GarageResponse } from '@/features/garages/types/garage.types';
 import {
   useDeleteUserAccount,
@@ -54,6 +61,18 @@ import * as S from './profile.styles';
 
 type ProfileTab = 'GERAL' | 'VEICULOS' | 'GARAGENS' | 'CONFIG';
 
+interface GalleryMediaItem {
+  uri: string;
+  mimeType?: string;
+  isLocal: boolean;
+}
+
+interface GeocodedGarageLocation {
+  latitude: number;
+  longitude: number;
+  formattedAddress: string;
+}
+
 function parseOptionalPrice(raw: string): number | null {
   const normalized = raw.replace(',', '.').trim();
   if (!normalized) return null;
@@ -62,10 +81,85 @@ function parseOptionalPrice(raw: string): number | null {
   return parsed;
 }
 
+async function geocodeGarageAddress(
+  address: string
+): Promise<GeocodedGarageLocation | null> {
+  const trimmed = address.trim();
+  if (!trimmed) return null;
+
+  if (env.googleMapsApiKey) {
+    try {
+      const response = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
+          trimmed
+        )}&region=br&language=pt-BR&key=${env.googleMapsApiKey}`
+      );
+      const json = (await response.json()) as {
+        results?: Array<{
+          formatted_address?: string;
+          geometry: { location: { lat: number; lng: number } };
+        }>;
+      };
+      const first = json.results?.[0];
+      if (first?.geometry?.location) {
+        const canonical = formatCanonicalAddress(
+          first.formatted_address || trimmed
+        );
+        return {
+          latitude: first.geometry.location.lat,
+          longitude: first.geometry.location.lng,
+          formattedAddress: canonical || formatCanonicalAddress(trimmed),
+        };
+      }
+    } catch {
+      // Fallback para o geocoder nativo
+    }
+  }
+
+  try {
+    const deviceResults = await Location.geocodeAsync(trimmed);
+    if (deviceResults.length > 0) {
+      const { latitude, longitude } = deviceResults[0];
+      let resolvedAddress = formatCanonicalAddress(trimmed);
+
+      try {
+        const reverse = await Location.reverseGeocodeAsync({
+          latitude,
+          longitude,
+        });
+        const place = reverse[0];
+        if (place?.street) {
+          const streetPart = place.streetNumber
+            ? `${place.street}, ${place.streetNumber}`
+            : place.street;
+          const districtPart = place.district ? ` - ${place.district}` : '';
+          const cityPart = place.city ? `, ${place.city}` : '';
+          resolvedAddress = formatCanonicalAddress(
+            `${streetPart}${districtPart}${cityPart}`
+          );
+        }
+      } catch {
+        // Mantém o endereço digitado já formatado
+      }
+
+      return {
+        latitude,
+        longitude,
+        formattedAddress: resolvedAddress,
+      };
+    }
+  } catch {
+    // Ignora falha do geocoder nativo
+  }
+
+  return null;
+}
+
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const queryClient = useQueryClient();
 
   const authUser = useAuthStore((state) => state.user);
   const clearSession = useAuthStore((state) => state.clearSession);
@@ -129,10 +223,14 @@ export default function ProfileScreen() {
   const [garageFeatures, setGarageFeatures] = useState<string[]>([]);
   const [garagePriceHour, setGaragePriceHour] = useState('');
   const [garagePriceDay, setGaragePriceDay] = useState('');
-  const [garageLat, setGarageLat] = useState('-23.561414');
-  const [garageLng, setGarageLng] = useState('-46.655881');
-  const [garageCoverUri, setGarageCoverUri] = useState<string | null>(null);
-  const [isUploadingGarageImg, setIsUploadingGarageImg] = useState(false);
+
+  const [coverImageAsset, setCoverImageAsset] =
+    useState<GalleryMediaItem | null>(null);
+  const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
+  const [removedRemoteGalleryUrls, setRemovedRemoteGalleryUrls] = useState<
+    string[]
+  >([]);
+  const [isSavingGarageFlow, setIsSavingGarageFlow] = useState(false);
 
   const displayName = userProfile?.name || authUser?.name || 'Usuário';
   const displayEmail = userProfile?.email || authUser?.email || '';
@@ -329,9 +427,9 @@ export default function ProfileScreen() {
     setGarageFeatures([]);
     setGaragePriceHour('');
     setGaragePriceDay('');
-    setGarageLat('-23.561414');
-    setGarageLng('-46.655881');
-    setGarageCoverUri(null);
+    setCoverImageAsset(null);
+    setGalleryItems([]);
+    setRemovedRemoteGalleryUrls([]);
     setGarageModalOpen(true);
   }
 
@@ -352,18 +450,30 @@ export default function ProfileScreen() {
         ? String(garage.pricePerDay)
         : ''
     );
-    setGarageLat(String(garage.latitude));
-    setGarageLng(String(garage.longitude));
-    setGarageCoverUri(garage.coverImageUrl || null);
+
+    setCoverImageAsset(
+      garage.coverImageUrl
+        ? { uri: garage.coverImageUrl, isLocal: false }
+        : null
+    );
+
+    const existingGallery: GalleryMediaItem[] = Array.isArray(garage.images)
+      ? garage.images
+          .filter((url) => Boolean(url) && url !== 'string')
+          .map((url) => ({ uri: url, isLocal: false }))
+      : [];
+
+    setGalleryItems(existingGallery);
+    setRemovedRemoteGalleryUrls([]);
     setGarageModalOpen(true);
   }
 
-  async function handlePickGarageImage() {
+  async function handlePickCoverImage() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       Alert.alert(
         'Permissão necessária',
-        'Permita acesso à galeria para adicionar uma foto da garagem.'
+        'Permita acesso à galeria para selecionar a foto de capa.'
       );
       return;
     }
@@ -377,23 +487,50 @@ export default function ProfileScreen() {
 
     if (result.canceled || !result.assets?.[0]) return;
 
-    try {
-      setIsUploadingGarageImg(true);
-      const asset = result.assets[0];
-      const uploadedUrl = await garageService.uploadGarageImage(
-        asset.uri,
-        asset.mimeType || 'image/jpeg'
+    const asset = result.assets[0];
+    setCoverImageAsset({
+      uri: asset.uri,
+      mimeType: asset.mimeType || 'image/jpeg',
+      isLocal: true,
+    });
+  }
+
+  async function handlePickGalleryImages() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        'Permissão necessária',
+        'Permita acesso à galeria para adicionar fotos da garagem.'
       );
-      setGarageCoverUri(uploadedUrl);
-    } catch (error) {
-      const msg =
-        error instanceof Error
-          ? error.message
-          : 'Não foi possível enviar a imagem agora.';
-      Alert.alert('Erro no upload', msg);
-    } finally {
-      setIsUploadingGarageImg(false);
+      return;
     }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: 8,
+      quality: 0.8,
+    });
+
+    if (result.canceled || !result.assets?.length) return;
+
+    const newItems: GalleryMediaItem[] = result.assets.map((asset) => ({
+      uri: asset.uri,
+      mimeType: asset.mimeType || 'image/jpeg',
+      isLocal: true,
+    }));
+
+    setGalleryItems((prev) => [...prev, ...newItems]);
+  }
+
+  function handleRemoveGalleryItem(index: number) {
+    setGalleryItems((prev) => {
+      const target = prev[index];
+      if (target && !target.isLocal) {
+        setRemovedRemoteGalleryUrls((urls) => [...urls, target.uri]);
+      }
+      return prev.filter((_, idx) => idx !== index);
+    });
   }
 
   async function handleSaveGarage() {
@@ -413,38 +550,104 @@ export default function ProfileScreen() {
       return;
     }
 
-    const pendingFeature = featureInput.trim();
-    const finalFeatures =
-      pendingFeature &&
-      !garageFeatures.some(
-        (f) => f.toLowerCase() === pendingFeature.toLowerCase()
-      )
-        ? [...garageFeatures, pendingFeature]
-        : garageFeatures;
-
-    const payload = {
-      name: garageName.trim(),
-      address: garageAddress.trim(),
-      latitude: Number(garageLat) || -23.561414,
-      longitude: Number(garageLng) || -46.655881,
-      description: garageDesc.trim(),
-      features: finalFeatures,
-      available: editingGarage?.available ?? true,
-      pricePerHour: parsedHour,
-      pricePerDay: parsedDay,
-      coverImageUrl: garageCoverUri || null,
-      images: garageCoverUri ? [garageCoverUri] : [],
-    };
+    setIsSavingGarageFlow(true);
 
     try {
-      if (editingGarage) {
-        await updateGarage({ garageId: editingGarage.garageId, payload });
-      } else {
-        await createGarage(payload);
+      const resolvedLocation = await geocodeGarageAddress(garageAddress.trim());
+
+      if (!resolvedLocation) {
+        Alert.alert(
+          'Endereço não localizado',
+          'Não foi possível encontrar esse endereço no mapa. Informe rua, número e bairro/cidade (ex: Avenida Mário Lopes Leão, 916 - Santo Amaro).'
+        );
+        return;
       }
+
+      const pendingFeature = featureInput.trim();
+      const finalFeatures =
+        pendingFeature &&
+        !garageFeatures.some(
+          (f) => f.toLowerCase() === pendingFeature.toLowerCase()
+        )
+          ? [...garageFeatures, pendingFeature]
+          : garageFeatures;
+
+      const existingRemoteCover =
+        coverImageAsset && !coverImageAsset.isLocal
+          ? coverImageAsset.uri
+          : null;
+
+      const existingRemoteGallery = galleryItems
+        .filter((item) => !item.isLocal)
+        .map((item) => item.uri);
+
+      const payload = {
+        name: garageName.trim(),
+        address: resolvedLocation.formattedAddress,
+        latitude: resolvedLocation.latitude,
+        longitude: resolvedLocation.longitude,
+        description: garageDesc.trim(),
+        features: finalFeatures,
+        available: editingGarage?.available ?? true,
+        pricePerHour: parsedHour,
+        pricePerDay: parsedDay,
+        coverImageUrl: existingRemoteCover,
+        images: existingRemoteGallery,
+      };
+
+      const savedGarage = editingGarage
+        ? await updateGarage({ garageId: editingGarage.garageId, payload })
+        : await createGarage(payload);
+
+      const garageId = savedGarage.garageId;
+
+      if (coverImageAsset?.isLocal) {
+        await garageService.uploadGarageCoverImage(garageId, {
+          uri: coverImageAsset.uri,
+          mimeType: coverImageAsset.mimeType,
+        });
+      }
+
+      for (const remoteUrl of removedRemoteGalleryUrls) {
+        try {
+          await garageService.removeGarageGalleryImage(garageId, remoteUrl);
+        } catch {
+          // Ignora caso já tenha sido removida
+        }
+      }
+
+      const localGalleryAssets: LocalImageAsset[] = galleryItems
+        .filter((item) => item.isLocal)
+        .map((item) => ({
+          uri: item.uri,
+          mimeType: item.mimeType,
+        }));
+
+      if (localGalleryAssets.length > 0) {
+        await garageService.uploadGarageGalleryImages(
+          garageId,
+          localGalleryAssets
+        );
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['owner-garages'] }),
+        queryClient.invalidateQueries({ queryKey: ['nearby-garages'] }),
+        queryClient.invalidateQueries({ queryKey: ['garage-detail', garageId] }),
+      ]);
+
       setGarageModalOpen(false);
+      Alert.alert(
+        'Garagem salva',
+        `Endereço padronizado e salvo como:\n${resolvedLocation.formattedAddress}`
+      );
     } catch {
-      Alert.alert('Erro', 'Não foi possível salvar a garagem.');
+      Alert.alert(
+        'Erro',
+        'Não foi possível salvar a garagem ou enviar uma das imagens.'
+      );
+    } finally {
+      setIsSavingGarageFlow(false);
     }
   }
 
@@ -471,6 +674,9 @@ export default function ProfileScreen() {
       },
     ]);
   }
+
+  const isSavingGarage =
+    isCreatingGarage || isUpdatingGarage || isSavingGarageFlow;
 
   return (
     <S.Container $topInset={insets.top}>
@@ -772,7 +978,7 @@ export default function ProfileScreen() {
                             marginTop: 6,
                           }}
                         >
-                          Sem foto cadastrada
+                          Sem foto de capa
                         </Text>
                       </View>
                     )}
@@ -855,6 +1061,17 @@ export default function ProfileScreen() {
                       ) : null}
 
                       <S.GarageMetricCol>
+                        <S.GarageMetricLabel>Fotos</S.GarageMetricLabel>
+                        <S.GarageDarkValue>
+                          {(garage.coverImageUrl ? 1 : 0) +
+                            (Array.isArray(garage.images)
+                              ? garage.images.length
+                              : 0)}{' '}
+                          foto(s)
+                        </S.GarageDarkValue>
+                      </S.GarageMetricCol>
+
+                      <S.GarageMetricCol>
                         <S.GarageMetricLabel>Status</S.GarageMetricLabel>
                         <S.GarageDarkValue>
                           {garage.available ? 'Disponível' : 'Pausada'}
@@ -867,7 +1084,7 @@ export default function ProfileScreen() {
                         onPress={() => openEditGarage(garage)}
                         activeOpacity={0.8}
                       >
-                        <S.SmallActionText>Editar / Foto</S.SmallActionText>
+                        <S.SmallActionText>Editar / Fotos</S.SmallActionText>
                       </S.SmallActionBtn>
 
                       <S.SmallActionBtn
@@ -1217,13 +1434,13 @@ export default function ProfileScreen() {
               keyboardShouldPersistTaps="handled"
             >
               <S.FieldGroup>
-                <S.FieldLabel>Foto da Garagem</S.FieldLabel>
-                {garageCoverUri ? (
+                <S.FieldLabel>Foto de Capa (Imagem principal)</S.FieldLabel>
+                {coverImageAsset ? (
                   <Image
-                    source={{ uri: garageCoverUri }}
+                    source={{ uri: coverImageAsset.uri }}
                     style={{
                       width: '100%',
-                      height: 120,
+                      height: 130,
                       borderRadius: 12,
                       marginBottom: 8,
                     }}
@@ -1231,17 +1448,15 @@ export default function ProfileScreen() {
                   />
                 ) : null}
                 <S.DashedAddButton
-                  disabled={isUploadingGarageImg}
+                  disabled={isSavingGarage}
                   onPress={() => {
-                    void handlePickGarageImage();
+                    void handlePickCoverImage();
                   }}
                 >
                   <S.DashedAddButtonText>
-                    {isUploadingGarageImg
-                      ? 'Enviando imagem...'
-                      : garageCoverUri
-                        ? 'Trocar imagem da garagem'
-                        : '+ Adicionar imagem da garagem'}
+                    {coverImageAsset
+                      ? 'Trocar foto de capa'
+                      : '+ Selecionar foto de capa'}
                   </S.DashedAddButtonText>
                 </S.DashedAddButton>
               </S.FieldGroup>
@@ -1251,7 +1466,7 @@ export default function ProfileScreen() {
                 <S.FieldInput
                   value={garageName}
                   onChangeText={setGarageName}
-                  placeholder="Ex: Garagem MASP Consolação"
+                  placeholder="Ex: Garagem Vivaz Transamérica"
                   placeholderTextColor="#94A3B8"
                 />
               </S.FieldGroup>
@@ -1261,7 +1476,7 @@ export default function ProfileScreen() {
                 <S.FieldInput
                   value={garageAddress}
                   onChangeText={setGarageAddress}
-                  placeholder="Ex: Av. Paulista, 1578 - São Paulo"
+                  placeholder="Ex: Avenida Mário Lopes Leão, 916 - Santo Amaro"
                   placeholderTextColor="#94A3B8"
                 />
               </S.FieldGroup>
@@ -1372,7 +1587,9 @@ export default function ProfileScreen() {
               </S.FieldGroup>
 
               <S.FieldGroup>
-                <S.FieldLabel>Preço por Hora (R$) — deixe vazio ou 0 se não houver</S.FieldLabel>
+                <S.FieldLabel>
+                  Preço por Hora (R$) — deixe vazio ou 0 se não houver
+                </S.FieldLabel>
                 <S.FieldInput
                   value={garagePriceHour}
                   onChangeText={setGaragePriceHour}
@@ -1383,7 +1600,9 @@ export default function ProfileScreen() {
               </S.FieldGroup>
 
               <S.FieldGroup>
-                <S.FieldLabel>Preço por Dia (R$) — deixe vazio ou 0 se não houver</S.FieldLabel>
+                <S.FieldLabel>
+                  Preço por Dia (R$) — deixe vazio ou 0 se não houver
+                </S.FieldLabel>
                 <S.FieldInput
                   value={garagePriceDay}
                   onChangeText={setGaragePriceDay}
@@ -1393,15 +1612,82 @@ export default function ProfileScreen() {
                 />
               </S.FieldGroup>
 
+              <S.FieldGroup>
+                <S.FieldLabel>
+                  Fotos adicionais da garagem (Galeria)
+                </S.FieldLabel>
+
+                {galleryItems.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 10, paddingVertical: 4 }}
+                    style={{ marginBottom: 8 }}
+                  >
+                    {galleryItems.map((item, idx) => (
+                      <View
+                        key={`${item.uri}-${idx}`}
+                        style={{ position: 'relative' }}
+                      >
+                        <Image
+                          source={{ uri: item.uri }}
+                          style={{
+                            width: 96,
+                            height: 76,
+                            borderRadius: 10,
+                            backgroundColor: '#E2E8F0',
+                          }}
+                          resizeMode="cover"
+                        />
+                        <TouchableOpacity
+                          onPress={() => handleRemoveGalleryItem(idx)}
+                          activeOpacity={0.8}
+                          style={{
+                            position: 'absolute',
+                            top: 4,
+                            right: 4,
+                            width: 22,
+                            height: 22,
+                            borderRadius: 11,
+                            backgroundColor: 'rgba(220, 38, 38, 0.9)',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontFamily: theme.fonts.bold,
+                              fontSize: 12,
+                              color: '#FFFFFF',
+                            }}
+                          >
+                            ×
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </ScrollView>
+                ) : null}
+
+                <S.DashedAddButton
+                  disabled={isSavingGarage}
+                  onPress={() => {
+                    void handlePickGalleryImages();
+                  }}
+                >
+                  <S.DashedAddButtonText>
+                    + Adicionar fotos da garagem
+                  </S.DashedAddButtonText>
+                </S.DashedAddButton>
+              </S.FieldGroup>
+
               <S.SavePrimaryBtn
-                disabled={
-                  isCreatingGarage || isUpdatingGarage || isUploadingGarageImg
-                }
+                disabled={isSavingGarage}
                 onPress={() => {
                   void handleSaveGarage();
                 }}
               >
-                {isCreatingGarage || isUpdatingGarage ? (
+                {isSavingGarage ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <S.SavePrimaryBtnText>Salvar garagem</S.SavePrimaryBtnText>
