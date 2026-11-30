@@ -9,6 +9,27 @@ import {
   PageResponse,
 } from '../types/garage.types';
 
+export interface LocalImageAsset {
+  uri: string;
+  mimeType?: string;
+}
+
+function normalizeImageFile(asset: LocalImageAsset, prefix: string) {
+  const normalizedUri =
+    !asset.uri.startsWith('file://') && !asset.uri.startsWith('content://')
+      ? `file://${asset.uri}`
+      : asset.uri;
+
+  const filename =
+    normalizedUri.split('/').pop() || `${prefix}-${Date.now()}.jpg`;
+
+  return {
+    uri: normalizedUri,
+    name: filename,
+    type: asset.mimeType || 'image/jpeg',
+  } as unknown as Blob;
+}
+
 export const garageService = {
   async getNearbyGarages({
     lat,
@@ -62,41 +83,61 @@ export const garageService = {
     await api.delete(`/garages/${garageId}`);
   },
 
-  async uploadGarageImage(
-    fileUri: string,
-    mimeType = 'image/jpeg'
-  ): Promise<string> {
-    const normalizedUri =
-      !fileUri.startsWith('file://') && !fileUri.startsWith('content://')
-        ? `file://${fileUri}`
-        : fileUri;
-
-    const filename =
-      normalizedUri.split('/').pop() || `garage-${Date.now()}.jpg`;
-
+  async uploadGarageCoverImage(
+    garageId: string,
+    asset: LocalImageAsset
+  ): Promise<GarageResponse> {
     const formData = new FormData();
-    formData.append('file', {
-      uri: normalizedUri,
-      name: filename,
-      type: mimeType,
-    } as unknown as Blob);
+    formData.append('file', normalizeImageFile(asset, 'cover'));
 
-    const { data } = await api.post<{
-      url?: string;
-      imageUrl?: string;
-      coverImageUrl?: string;
-    }>('/storage/upload?folder=garages', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      transformRequest: (body) => body,
+    const { data } = await api.patch<GarageResponse>(
+      `/garages/${garageId}/cover-image/upload`,
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+        transformRequest: (body) => body,
+      }
+    );
+
+    return data;
+  },
+
+  async uploadGarageGalleryImages(
+    garageId: string,
+    assets: LocalImageAsset[]
+  ): Promise<GarageResponse> {
+    const formData = new FormData();
+    assets.forEach((asset, index) => {
+      formData.append('files', normalizeImageFile(asset, `gallery-${index}`));
     });
 
-    const uploadedUrl = data.url || data.imageUrl || data.coverImageUrl;
-    if (!uploadedUrl) {
-      throw new Error('URL da imagem não retornada pelo servidor');
-    }
+    const { data } = await api.post<GarageResponse>(
+      `/garages/${garageId}/images/upload`,
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+        transformRequest: (body) => body,
+      }
+    );
 
-    return uploadedUrl;
+    return data;
+  },
+
+  async removeGarageGalleryImage(
+    garageId: string,
+    imageUrl: string
+  ): Promise<GarageResponse> {
+    const { data } = await api.delete<GarageResponse>(
+      `/garages/${garageId}/images`,
+      {
+        params: { imageUrl },
+      }
+    );
+
+    return data;
   },
 };
