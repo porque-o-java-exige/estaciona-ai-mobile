@@ -1,6 +1,10 @@
 import { ImageSourcePropType } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useMyBookings } from '@/features/bookings/hooks/use-bookings';
+import { useChatRooms } from '@/features/chat/hooks/use-chat';
+import { useAuthStore } from '@/stores/use-auth-store';
+
 import homeIconImg from '@assets/images/home-icon.png';
 import bookingIconImg from '@assets/images/booking-icon.png';
 import paymentIconImg from '@assets/images/payment-icon.png';
@@ -57,6 +61,17 @@ export function BottomTabBar({
   const safeAreaInsets = useSafeAreaInsets();
   const bottomInset = tabInsets?.bottom ?? safeAreaInsets.bottom;
   const activeRouteName = state.routes[state.index]?.name;
+  const userId = useAuthStore((s) => s.user?.id);
+
+  const { data: bookings = [] } = useMyBookings();
+  const { data: rooms = [] } = useChatRooms();
+
+  const hasPendingPayment = bookings.some(
+    (b) =>
+      b.driverId === userId &&
+      (b.status === 'PENDING' || b.status === 'IN_PROGRESS')
+  );
+  const hasActiveChat = rooms.length > 0;
 
   return (
     <S.Wrapper $bottomInset={bottomInset}>
@@ -65,6 +80,13 @@ export function BottomTabBar({
         if (!route) return null;
 
         const isFocused = activeRouteName === item.name;
+
+        const badgeColor =
+          item.name === 'payment' && hasPendingPayment
+            ? '#F59E0B'
+            : item.name === 'chat' && hasActiveChat
+              ? '#EF4444'
+              : null;
 
         const onPress = () => {
           const event = emitter.emit({
@@ -86,13 +108,16 @@ export function BottomTabBar({
             accessibilityRole="button"
             accessibilityState={isFocused ? { selected: true } : {}}
           >
-            <S.IconPill $active={isFocused}>
-              <S.TabIcon
-                source={item.icon}
-                $active={isFocused}
-                resizeMode="contain"
-              />
-            </S.IconPill>
+            <S.IconContainer>
+              <S.IconPill $active={isFocused}>
+                <S.TabIcon
+                  source={item.icon}
+                  $active={isFocused}
+                  resizeMode="contain"
+                />
+              </S.IconPill>
+              {badgeColor ? <S.NotificationDot $color={badgeColor} /> : null}
+            </S.IconContainer>
             <S.TabLabel $active={isFocused}>{item.label}</S.TabLabel>
           </S.TabItemButton>
         );

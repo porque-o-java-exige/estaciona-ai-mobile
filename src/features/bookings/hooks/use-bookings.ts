@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { garageService } from '@/features/garages/services/garage.service';
 import { GarageDetail } from '@/features/garages/types/garage.types';
+import { useAuthStore } from '@/stores/use-auth-store';
 import {
   bookingService,
   CreateVehicleRequest,
@@ -21,9 +22,13 @@ export interface EnrichedBooking extends BookingResponse {
 }
 
 export function useMyBookings() {
+  const userId = useAuthStore((state) => state.user?.id);
+
   return useQuery<BookingResponse[]>({
-    queryKey: ['my-bookings'],
+    queryKey: ['my-bookings', userId],
+    enabled: Boolean(userId),
     queryFn: bookingService.getMyBookings,
+    staleTime: 1000 * 15,
   });
 }
 
@@ -63,8 +68,11 @@ export function useEnrichedBookings() {
 }
 
 export function useMyVehicles() {
+  const userId = useAuthStore((state) => state.user?.id);
+
   return useQuery<DriverVehicle[]>({
-    queryKey: ['my-vehicles'],
+    queryKey: ['my-vehicles', userId],
+    enabled: Boolean(userId),
     queryFn: bookingService.getMyVehicles,
   });
 }

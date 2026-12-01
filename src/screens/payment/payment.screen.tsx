@@ -50,9 +50,11 @@ export default function PaymentScreen() {
   const pendingBookings = useMemo(
     () =>
       bookings.filter(
-        (b) => b.status === 'PENDING' || b.status === 'IN_PROGRESS'
+        (b) =>
+          b.driverId === user?.id &&
+          (b.status === 'PENDING' || b.status === 'IN_PROGRESS')
       ),
-    [bookings]
+    [bookings, user?.id]
   );
 
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(
@@ -60,22 +62,39 @@ export default function PaymentScreen() {
   );
   const [selectedOption, setSelectedOption] =
     useState<SelectedPaymentOption>('SIMULATE');
-  const [payerCpf, setPayerCpf] = useState('19102830005');
+  const [payerCpf, setPayerCpf] = useState('');
+
+  useEffect(() => {
+    setSelectedBookingId(null);
+    setPayerCpf('');
+  }, [user?.id]);
 
   useEffect(() => {
     if (preselectedBookingId) {
       setSelectedBookingId(preselectedBookingId);
       return;
     }
-    if (!selectedBookingId && pendingBookings.length > 0) {
+
+    if (pendingBookings.length === 0) {
+      setSelectedBookingId(null);
+      return;
+    }
+
+    if (
+      selectedBookingId &&
+      !pendingBookings.some((b) => b.bookingId === selectedBookingId)
+    ) {
+      setSelectedBookingId(null);
+      return;
+    }
+
+    if (!selectedBookingId && pendingBookings.length === 1) {
       setSelectedBookingId(pendingBookings[0].bookingId);
     }
   }, [preselectedBookingId, pendingBookings, selectedBookingId]);
 
   const selectedBooking: EnrichedBooking | undefined = useMemo(
-    () =>
-      pendingBookings.find((b) => b.bookingId === selectedBookingId) ??
-      pendingBookings[0],
+    () => pendingBookings.find((b) => b.bookingId === selectedBookingId),
     [pendingBookings, selectedBookingId]
   );
 
@@ -112,6 +131,7 @@ export default function PaymentScreen() {
 
       if (selectedOption === 'SIMULATE') {
         await simulateApproval(payment.id);
+        setSelectedBookingId(null);
         Alert.alert(
           'Pagamento confirmado!',
           'Sua reserva foi confirmada e o proprietário da garagem foi notificado.',
@@ -186,7 +206,11 @@ export default function PaymentScreen() {
                       key={item.bookingId}
                       $selected={isChecked}
                       activeOpacity={0.85}
-                      onPress={() => setSelectedBookingId(item.bookingId)}
+                      onPress={() =>
+                        setSelectedBookingId(
+                          isChecked ? null : item.bookingId
+                        )
+                      }
                     >
                       <S.BookingThumb
                         source={{

@@ -238,17 +238,27 @@ export default function ProfileScreen() {
   const avatarUri = userProfile?.photoUrl || null;
 
   const activeBooking = bookings.find(
-    (b) => b.status === 'ACTIVE' || b.status === 'IN_PROGRESS'
+    (b) =>
+      b.driverId === userId &&
+      (b.status === 'ACTIVE' || b.status === 'IN_PROGRESS')
   );
 
   const appVersion = Constants.expoConfig?.version || '1.0.0';
 
-  function signOutUser() {
+  async function signOutUser() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+
     if (typeof clearSession === 'function') {
-      clearSession();
+      await clearSession();
     } else {
-      useAuthStore.setState({ user: null, token: null });
+      useAuthStore.setState({
+        user: null,
+        token: null,
+        isAuthenticated: false,
+      });
     }
+
     router.replace('/(auth)/login');
   }
 
@@ -329,13 +339,15 @@ export default function ProfileScreen() {
         {
           text: 'Excluir',
           style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteAccount(userId);
-              signOutUser();
-            } catch {
-              Alert.alert('Erro', 'Não foi possível excluir a conta agora.');
-            }
+          onPress: () => {
+            void (async () => {
+              try {
+                await deleteAccount(userId);
+                await signOutUser();
+              } catch {
+                Alert.alert('Erro', 'Não foi possível excluir a conta agora.');
+              }
+            })();
           },
         },
       ]
@@ -459,8 +471,8 @@ export default function ProfileScreen() {
 
     const existingGallery: GalleryMediaItem[] = Array.isArray(garage.images)
       ? garage.images
-          .filter((url) => Boolean(url) && url !== 'string')
-          .map((url) => ({ uri: url, isLocal: false }))
+        .filter((url) => Boolean(url) && url !== 'string')
+        .map((url) => ({ uri: url, isLocal: false }))
       : [];
 
     setGalleryItems(existingGallery);
@@ -566,9 +578,9 @@ export default function ProfileScreen() {
       const pendingFeature = featureInput.trim();
       const finalFeatures =
         pendingFeature &&
-        !garageFeatures.some(
-          (f) => f.toLowerCase() === pendingFeature.toLowerCase()
-        )
+          !garageFeatures.some(
+            (f) => f.toLowerCase() === pendingFeature.toLowerCase()
+          )
           ? [...garageFeatures, pendingFeature]
           : garageFeatures;
 
@@ -1015,7 +1027,7 @@ export default function ProfileScreen() {
                     ) : null}
 
                     {Array.isArray(garage.features) &&
-                    garage.features.length > 0 ? (
+                      garage.features.length > 0 ? (
                       <View
                         style={{
                           flexDirection: 'row',

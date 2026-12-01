@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
+  Keyboard,
   Platform,
   Text,
   View,
@@ -20,6 +22,7 @@ import {
 } from '@/features/chat/hooks/use-chat';
 import { ChatMessageResponse } from '@/features/chat/types/chat.types';
 import { useUserProfile } from '@/features/users/hooks/use-users';
+import { tokenStorage } from '@/storage/token-storage';
 import { useAuthStore } from '@/stores/use-auth-store';
 
 import backArrowIconImg from '@assets/images/back-arrow-icon.png';
@@ -56,9 +59,11 @@ export default function ChatRoomDetailScreen() {
   >(paramOtherUserId);
   const [draftText, setDraftText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
 
   const flatListRef = useRef<FlatList<ChatMessageResponse> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const isStompConnectedRef = useRef(false);
 
   const { mutateAsync: ensureRoom } = useOpenBookingChat();
   const { data: messages = [], isLoading: isLoadingMessages } =
@@ -67,6 +72,27 @@ export default function ChatRoomDetailScreen() {
   const { mutateAsync: sendMessageRest } = useSendChatMessage(
     resolvedRoomId ?? ''
   );
+
+  // Ajusta o campo de digitação acima do teclado no Android
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const showSub = Keyboard.addListener('keyboardDidShow', (event) => {
+      setAndroidKeyboardHeight(event.endCoordinates.height);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    });
+
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setAndroidKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -99,59 +125,125 @@ export default function ChatRoomDetailScreen() {
     ensureRoom,
   ]);
 
+  // Conexão STOMP WebSocket em tempo real (sem polling repetitivo quando conectado)
   useEffect(() => {
-    if (!resolvedRoomId || !token || !env.apiUrl) return;
+    if (!resolvedRoomId || !env.apiUrl) return;
+
+    const roomId = resolvedRoomId;
+    let isActive = true;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const wsBase = env.apiUrl
       .replace(/^http:\/\//i, 'ws://')
       .replace(/^https:\/\//i, 'wss://')
       .replace(/\/$/, '');
 
-    const ws = new WebSocket(`${wsBase}/ws`);
-    wsRef.current = ws;
+    async function connectWebSocket() {
+      if (!isActive) return;
 
-    ws.onopen = () => {
-      const connectFrame = `CONNECT\nAuthorization:Bearer ${token}\naccept-version:1.2\nheart-beat:10000,10000\n\n\0`;
-      ws.send(connectFrame);
-    };
+      const authToken = token ?? (await tokenStorage.getToken());
+      if (!authToken || !isActive) return;
 
-    ws.onmessage = (event) => {
-      const raw = String(event.data || '');
+      isStompConnectedRef.current = false;
+      const ws = new WebSocket(
+        `${wsBase}/ws?token=${encodeURIComponent(authToken)}`
+      );
+      wsRef.current = ws;
 
-      if (raw.startsWith('CONNECTED')) {
-        const subFrame = `SUBSCRIBE\nid:sub-${resolvedRoomId}\ndestination:/topic/room.${resolvedRoomId}\n\n\0`;
-        ws.send(subFrame);
-        return;
-      }
+      ws.onopen = () => {
+        const connectFrame = `CONNECT\nAuthorization:Bearer ${authToken}\naccept-version:1.2\nheart-beat:10000,10000\n\n\0`;
+        ws.send(connectFrame);
+      };
 
-      if (raw.startsWith('MESSAGE')) {
-        const bodyStart = raw.indexOf('\n\n');
-        if (bodyStart !== -1) {
-          const jsonText = raw.slice(bodyStart + 2).replace(/\0/g, '').trim();
-          try {
-            const incoming = JSON.parse(jsonText) as ChatMessageResponse;
-            if (incoming?.messageId) {
-              queryClient.setQueryData<ChatMessageResponse[]>(
-                ['chat-messages', resolvedRoomId],
-                (prev = []) => {
-                  if (prev.some((m) => m.messageId === incoming.messageId)) {
-                    return prev;
+      ws.onmessage = (event) => {
+        const raw = String(event.data || '');
+
+        if (raw.startsWith('CONNECTED')) {
+          isStompConnectedRef.current = true;
+          const subFrame = `SUBSCRIBE\nid:sub-${roomId}\ndestination:/topic/room.${roomId}\n\n\0`;
+          ws.send(subFrame);
+          return;
+        }
+
+        if (raw.startsWith('MESSAGE')) {
+          const bodyStart = raw.indexOf('\n\n');
+          if (bodyStart !== -1) {
+            const jsonText = raw.slice(bodyStart + 2).replace(/\0/g, '').trim();
+            try {
+              const incoming = JSON.parse(jsonText) as ChatMessageResponse;
+              if (incoming?.messageId) {
+                queryClient.setQueryData<ChatMessageResponse[]>(
+                  ['chat-messages', roomId],
+                  (prev = []) => {
+                    const withoutTemp = prev.filter(
+                      (m) =>
+                        !(
+                          m.messageId.startsWith('temp-') &&
+                          m.content === incoming.content &&
+                          m.senderId === incoming.senderId
+                        )
+                    );
+                    if (
+                      withoutTemp.some(
+                        (m) => m.messageId === incoming.messageId
+                      )
+                    ) {
+                      return withoutTemp;
+                    }
+                    return [...withoutTemp, incoming];
                   }
-                  return [...prev, incoming];
-                }
-              );
-              void queryClient.invalidateQueries({ queryKey: ['chat-rooms'] });
+                );
+                void queryClient.invalidateQueries({
+                  queryKey: ['chat-rooms'],
+                });
+              }
+            } catch {
+              // Ignora frames que não sejam JSON
             }
-          } catch {
-            // Ignora frames que não sejam JSON
           }
         }
+      };
+
+      ws.onclose = () => {
+        isStompConnectedRef.current = false;
+        if (isActive) {
+          reconnectTimer = setTimeout(() => {
+            void connectWebSocket();
+          }, 4000);
+        }
+      };
+    }
+
+    void connectWebSocket();
+
+    // Sincroniza apenas se o WebSocket estiver offline ou ao voltar para o app
+    const fallbackInterval = setInterval(() => {
+      if (!isStompConnectedRef.current) {
+        void queryClient.invalidateQueries({
+          queryKey: ['chat-messages', roomId],
+        });
       }
-    };
+    }, 15000);
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void queryClient.invalidateQueries({
+          queryKey: ['chat-messages', roomId],
+        });
+        if (!isStompConnectedRef.current) {
+          void connectWebSocket();
+        }
+      }
+    });
 
     return () => {
+      isActive = false;
+      isStompConnectedRef.current = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearInterval(fallbackInterval);
+      appStateSub.remove();
       try {
-        ws.close();
+        wsRef.current?.close();
       } catch {
         // Ignora erro ao fechar socket
       }
@@ -168,12 +260,18 @@ export default function ChatRoomDetailScreen() {
 
     try {
       const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
+      const authToken = token ?? (await tokenStorage.getToken()) ?? '';
+
+      if (
+        ws &&
+        ws.readyState === WebSocket.OPEN &&
+        isStompConnectedRef.current
+      ) {
         const payload = JSON.stringify({
           roomId: resolvedRoomId,
           content,
         });
-        const sendFrame = `SEND\ndestination:/app/chat.send\ncontent-type:application/json\n\n${payload}\0`;
+        const sendFrame = `SEND\ndestination:/app/chat.send\nAuthorization:Bearer ${authToken}\ncontent-type:application/json\n\n${payload}\0`;
         ws.send(sendFrame);
 
         const optimistic: ChatMessageResponse = {
@@ -183,13 +281,11 @@ export default function ChatRoomDetailScreen() {
           content,
           createdAt: new Date().toISOString(),
         };
+
         queryClient.setQueryData<ChatMessageResponse[]>(
           ['chat-messages', resolvedRoomId],
           (prev = []) => [...prev, optimistic]
         );
-        void queryClient.invalidateQueries({
-          queryKey: ['chat-messages', resolvedRoomId],
-        });
       } else {
         await sendMessageRest(content);
       }
@@ -197,7 +293,7 @@ export default function ChatRoomDetailScreen() {
       setDraftText(content);
       Alert.alert(
         'Falha ao enviar',
-        'Não foi possível enviar a mensagem agora.'
+        'Não foi possível enviar a mensagem agora. Verifique sua conexão.'
       );
     } finally {
       setIsSending(false);
@@ -239,6 +335,7 @@ export default function ChatRoomDetailScreen() {
           data={messages}
           keyExtractor={(item) => item.messageId}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingHorizontal: 20,
             paddingTop: 18,
@@ -276,14 +373,24 @@ export default function ChatRoomDetailScreen() {
         />
       )}
 
-      <S.InputBarWrapper $bottomInset={insets.bottom}>
+      <S.InputBarWrapper
+        $bottomInset={insets.bottom}
+        $keyboardHeight={androidKeyboardHeight}
+      >
         <S.InputPill>
           <S.MessageInput
             placeholder="digite sua mensagem..."
             placeholderTextColor="#94A3B8"
             value={draftText}
             onChangeText={setDraftText}
+            multiline
             returnKeyType="send"
+            blurOnSubmit={false}
+            onFocus={() => {
+              setTimeout(() => {
+                flatListRef.current?.scrollToEnd({ animated: true });
+              }, 150);
+            }}
             onSubmitEditing={() => {
               void handleSend();
             }}

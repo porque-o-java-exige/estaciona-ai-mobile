@@ -21,8 +21,11 @@ export interface EnrichedChatRoom extends ChatRoomResponse {
 }
 
 export function useChatRooms() {
+  const userId = useAuthStore((state) => state.user?.id);
+
   return useQuery<ChatRoomResponse[]>({
-    queryKey: ['chat-rooms'],
+    queryKey: ['chat-rooms', userId],
+    enabled: Boolean(userId),
     queryFn: chatService.getUserRooms,
     staleTime: 1000 * 30,
   });
@@ -103,10 +106,15 @@ export function useOpenBookingChat() {
 
 export function useSendChatMessage(roomId: string) {
   const queryClient = useQueryClient();
+  const currentUserId = useAuthStore((state) => state.user?.id);
 
   return useMutation<ChatMessageResponse, unknown, string>({
     mutationFn: (content) =>
-      chatService.sendMessage({ roomId, content } satisfies SendMessageRequest),
+      chatService.sendMessage({
+        roomId,
+        content,
+        ...(currentUserId ? { senderId: currentUserId } : {}),
+      } satisfies SendMessageRequest),
     onSuccess: (saved) => {
       queryClient.setQueryData<ChatMessageResponse[]>(
         ['chat-messages', roomId],

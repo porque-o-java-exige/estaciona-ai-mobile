@@ -77,9 +77,9 @@ export const BubbleRow = styled.View<{ $isMine: boolean }>`
 
 export const MessageBubble = styled.View<{ $isMine: boolean }>`
   max-width: 78%;
-  background-color: #dbeafe;
+  background-color: ${({ $isMine }) => ($isMine ? '#DBEAFE' : '#FFFFFF')};
   border-width: 1px;
-  border-color: #93c5fd;
+  border-color: ${({ $isMine }) => ($isMine ? '#93C5FD' : '#E2E8F0')};
   padding: 11px 15px;
   border-top-left-radius: 12px;
   border-top-right-radius: 12px;
@@ -95,20 +95,30 @@ export const MessageText = styled.Text`
   include-font-padding: false;
 `;
 
-export const InputBarWrapper = styled.View<{ $bottomInset: number }>`
-  padding: 10px 20px ${({ $bottomInset }) => Math.max($bottomInset, 16)}px;
+export const InputBarWrapper = styled.View<{
+  $bottomInset: number;
+  $keyboardHeight?: number;
+}>`
+  padding: 10px 20px
+    ${({ $bottomInset, $keyboardHeight }) =>
+      $keyboardHeight && $keyboardHeight > 0
+        ? $keyboardHeight + 22
+        : Math.max($bottomInset, 16)}px;
   background-color: ${({ theme }) => theme.colors.white[1100]};
+  border-top-width: 1px;
+  border-top-color: #e2e8f0;
 `;
 
 export const InputPill = styled.View`
   flex-direction: row;
   align-items: center;
-  height: 50px;
-  border-radius: 999px;
+  min-height: 50px;
+  max-height: 110px;
+  border-radius: 25px;
   border-width: 1px;
   border-color: #bfdbfe;
   background-color: #ffffff;
-  padding: 0 10px 0 18px;
+  padding: 6px 10px 6px 18px;
   gap: 8px;
 `;
 
@@ -117,7 +127,7 @@ export const MessageInput = styled.TextInput`
   font-family: ${({ theme }) => theme.fonts.regular};
   font-size: 14px;
   color: ${({ theme }) => theme.colors.black[1100]};
-  padding: 0;
+  padding-vertical: 6px;
   include-font-padding: false;
 `;
 
