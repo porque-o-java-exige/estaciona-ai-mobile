@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from 'styled-components/native';
@@ -32,6 +39,16 @@ function getErrorMessage(error: unknown): string {
   return 'Não foi possível processar o pagamento agora.';
 }
 
+function formatCpfMask(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) {
+    return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  }
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
 export default function PaymentScreen() {
   const { bookingId: preselectedBookingId } = useLocalSearchParams<{
     bookingId?: string;
@@ -40,6 +57,8 @@ export default function PaymentScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const user = useAuthStore((state) => state.user);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const scrollRef = useRef<any>(null);
 
   const { data: bookings = [], isLoading } = useEnrichedBookings();
   const { mutateAsync: createPayment, isPending: isCreatingPayment } =
@@ -63,6 +82,24 @@ export default function PaymentScreen() {
   const [selectedOption, setSelectedOption] =
     useState<SelectedPaymentOption>('SIMULATE');
   const [payerCpf, setPayerCpf] = useState('');
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+      setIsKeyboardOpen(true);
+      setTimeout(() => {
+        scrollRef.current?.scrollToEnd?.({ animated: true });
+      }, 100);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setIsKeyboardOpen(false);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     setSelectedBookingId(null);
@@ -180,8 +217,16 @@ export default function PaymentScreen() {
           <ActivityIndicator size="large" color={theme.colors.blue[1000]} />
         </View>
       ) : (
-        <>
-          <S.ScrollBody $bottomInset={insets.bottom}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 24}
+        >
+          <S.ScrollBody
+            ref={scrollRef}
+            $bottomInset={insets.bottom}
+            $keyboardOpen={isKeyboardOpen}
+          >
             <S.PendingBookingsList>
               {pendingBookings.length === 0 ? (
                 <S.SummaryCard>
@@ -328,14 +373,19 @@ export default function PaymentScreen() {
                   </S.MethodOptionCard>
 
                   <S.CpfBox>
-                    <S.CpfLabel>CPF do Pagador (obrigatório no Pix)</S.CpfLabel>
+                    <S.CpfLabel>CPF do Pagador (obrigatório)</S.CpfLabel>
                     <S.CpfInput
                       value={payerCpf}
-                      onChangeText={setPayerCpf}
+                      onChangeText={(text) => setPayerCpf(formatCpfMask(text))}
                       keyboardType="numeric"
                       maxLength={14}
                       placeholder="000.000.000-00"
                       placeholderTextColor="#94A3B8"
+                      onFocus={() => {
+                        setTimeout(() => {
+                          scrollRef.current?.scrollToEnd?.({ animated: true });
+                        }, 150);
+                      }}
                     />
                   </S.CpfBox>
                 </S.MethodsSectionCard>
@@ -343,7 +393,7 @@ export default function PaymentScreen() {
             ) : null}
           </S.ScrollBody>
 
-          {selectedBooking ? (
+          {selectedBooking && !isKeyboardOpen ? (
             <S.BottomPayBar $bottomInset={insets.bottom}>
               <S.PayBlackButton
                 disabled={isBusy}
@@ -365,7 +415,7 @@ export default function PaymentScreen() {
               </S.PayBlackButton>
             </S.BottomPayBar>
           ) : null}
-        </>
+        </KeyboardAvoidingView>
       )}
     </S.Container>
   );

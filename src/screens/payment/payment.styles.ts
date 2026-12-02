@@ -41,16 +41,18 @@ export const HeaderDivider = styled.View`
   background-color: #dbeafe;
 `;
 
-export const ScrollBody = styled.ScrollView.attrs<{ $bottomInset: number }>(
-  ({ $bottomInset }) => ({
-    contentContainerStyle: {
-      padding: 20,
-      paddingBottom: $bottomInset + 150,
-      gap: 16,
-    },
-    showsVerticalScrollIndicator: false,
-  })
-)<{ $bottomInset: number }>``;
+export const ScrollBody = styled.ScrollView.attrs<{
+  $bottomInset: number;
+  $keyboardOpen: boolean;
+}>(({ $bottomInset,$keyboardOpen }) => ({
+  keyboardShouldPersistTaps: 'handled',
+  contentContainerStyle: {
+    padding: 20,
+    paddingBottom: $keyboardOpen ? 36 : $bottomInset + 175,
+    gap: 16,
+  },
+  showsVerticalScrollIndicator: false,
+}))<{ $bottomInset: number; $keyboardOpen: boolean }>``;
 
 export const PendingBookingsList = styled.View`
   gap: 10px;
@@ -306,7 +308,7 @@ export const BottomPayBar = styled.View<{ $bottomInset: number }>`
   position: absolute;
   left: 0;
   right: 0;
-  bottom: ${({ $bottomInset }) => Math.max($bottomInset, 12) + 76}px;
+  bottom: ${({ $bottomInset }) => Math.max($bottomInset, 16) + 92}px;
   padding: 0 20px;
 `;
 

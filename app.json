@@ -2,7 +2,15 @@
   "expo": {
     "name": "estaciona-ai",
     "slug": "estaciona-ai",
-    "version": "1.1.0",
+    "version": "1.1.1",
+    "runtimeVersion": "1.1.0",
+    "updates": {
+      "url": "https://u.expo.dev/8d2362ac-2e70-4574-b613-e8594cb18be1"
+    },
+    "androidStatusBar": {
+      "barStyle": "dark-content",
+      "backgroundColor": "#FFFFFF"
+    },
     "orientation": "portrait",
     "icon": "./assets/images/estaciona-ai-favicon.png",
     "scheme": "estacionaai",
