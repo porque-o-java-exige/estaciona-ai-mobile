@@ -7,23 +7,12 @@
     "icon": "./assets/images/estaciona-ai-favicon.png",
     "scheme": "estacionaai",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "bundleIdentifier": "com.estacionaai.app",
-      "supportsTablet": true,
-      "config": {
-        "googleMapsApiKey": "AIzaSyDbXF0b5_TbV1Z-Nm1SoQx3RJsOdRVaUvg"
-      },
-      "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Precisamos da sua localização para encontrar garagens próximas a você."
-      }
-    },
     "android": {
       "package": "com.estacionaai.app",
+      "icon": "./assets/images/estaciona-ai-favicon.png",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/estaciona-ai-favicon.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -58,6 +47,14 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Precisamos da sua localização para encontrar garagens próximas a você."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.work.** { *; }\n-keepclassmembers class * extends androidx.work.Worker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keepclassmembers class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }"
+          }
         }
       ],
       "expo-secure-store",
