@@ -98,7 +98,7 @@ export default function LoginScreen() {
           />
 
           <S.ForgotPasswordButton
-            onPress={() => router.push('/coming-soon')}
+            onPress={() => router.push('/(auth)/forgot-password')}
             activeOpacity={0.7}
           >
             <S.ForgotPasswordText>Esqueceu a senha?</S.ForgotPasswordText>
