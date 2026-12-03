@@ -11,9 +11,6 @@ export const KeyboardWrapper = styled.KeyboardAvoidingView`
 `;
 
 export const ScrollContent = styled.ScrollView.attrs({
-  contentContainerStyle: {
-    flexGrow: 1,
-  },
   keyboardShouldPersistTaps: 'handled',
   showsVerticalScrollIndicator: false,
 })``;
