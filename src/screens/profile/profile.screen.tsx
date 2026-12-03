@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
@@ -157,6 +159,10 @@ async function geocodeGarageAddress(
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { tab, openAddVehicle } = useLocalSearchParams<{
+    tab?: ProfileTab;
+    openAddVehicle?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -231,6 +237,15 @@ export default function ProfileScreen() {
     string[]
   >([]);
   const [isSavingGarageFlow, setIsSavingGarageFlow] = useState(false);
+
+  useEffect(() => {
+    if (tab && ['GERAL', 'VEICULOS', 'GARAGENS', 'CONFIG'].includes(tab)) {
+      setActiveTab(tab);
+    }
+    if (openAddVehicle === 'true') {
+      openCreateVehicle();
+    }
+  }, [tab, openAddVehicle]);
 
   const displayName = userProfile?.name || authUser?.name || 'Usuário';
   const displayEmail = userProfile?.email || authUser?.email || '';
@@ -407,7 +422,17 @@ export default function ProfileScreen() {
         text: 'Remover',
         style: 'destructive',
         onPress: () => {
-          void deleteVehicle(vehicleId);
+          void (async () => {
+            try {
+              await deleteVehicle(vehicleId);
+              Alert.alert('Sucesso', 'Veículo removido com sucesso.');
+            } catch {
+              Alert.alert(
+                'Não foi possível excluir',
+                'Este veículo já está vinculado a uma reserva no histórico e não pode ser removido do sistema.'
+              );
+            }
+          })();
         },
       },
     ]);
@@ -796,15 +821,15 @@ export default function ProfileScreen() {
               { key: 'GARAGENS', label: 'Garagens' },
               { key: 'CONFIG', label: 'Config' },
             ] as const
-          ).map((tab) => (
+          ).map((tabItem) => (
             <S.TabPill
-              key={tab.key}
-              $active={activeTab === tab.key}
-              onPress={() => setActiveTab(tab.key)}
+              key={tabItem.key}
+              $active={activeTab === tabItem.key}
+              onPress={() => setActiveTab(tabItem.key)}
               activeOpacity={0.85}
             >
-              <S.TabPillText $active={activeTab === tab.key}>
-                {tab.label}
+              <S.TabPillText $active={activeTab === tabItem.key}>
+                {tabItem.label}
               </S.TabPillText>
             </S.TabPill>
           ))}
@@ -1218,115 +1243,126 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setEditProfileOpen(false)}
       >
-        <S.ModalOverlay>
-          <S.ModalSheet>
-            <S.ModalHeader>
-              <S.ModalTitle>Editar Perfil</S.ModalTitle>
-              <TouchableOpacity onPress={() => setEditProfileOpen(false)}>
-                <Text
-                  style={{
-                    fontFamily: theme.fonts.bold,
-                    color: theme.colors.blue[1000],
-                  }}
-                >
-                  Fechar
-                </Text>
-              </TouchableOpacity>
-            </S.ModalHeader>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={{ alignItems: 'center', marginBottom: 14, gap: 8 }}>
-                {avatarUri ? (
-                  <Image
-                    source={{ uri: avatarUri }}
-                    style={{ width: 76, height: 76, borderRadius: 16 }}
-                  />
-                ) : (
-                  <View
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <S.ModalOverlay>
+            <S.ModalSheet $bottomInset={insets.bottom}>
+              <S.ModalHeader>
+                <S.ModalTitle>Editar Perfil</S.ModalTitle>
+                <TouchableOpacity onPress={() => setEditProfileOpen(false)}>
+                  <Text
                     style={{
-                      width: 76,
-                      height: 76,
-                      borderRadius: 16,
-                      backgroundColor: '#E1EDFA',
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      fontFamily: theme.fonts.bold,
+                      color: theme.colors.blue[1000],
                     }}
                   >
-                    <Text
+                    Fechar
+                  </Text>
+                </TouchableOpacity>
+              </S.ModalHeader>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: 16 }}
+              >
+                <View style={{ alignItems: 'center', marginBottom: 14, gap: 8 }}>
+                  {avatarUri ? (
+                    <Image
+                      source={{ uri: avatarUri }}
+                      style={{ width: 76, height: 76, borderRadius: 16 }}
+                    />
+                  ) : (
+                    <View
                       style={{
-                        fontFamily: theme.fonts.bold,
-                        fontSize: 28,
-                        color: theme.colors.blue[1000],
+                        width: 76,
+                        height: 76,
+                        borderRadius: 16,
+                        backgroundColor: '#E1EDFA',
+                        alignItems: 'center',
+                        justifyContent: 'center',
                       }}
                     >
-                      {displayName.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-                <S.SmallActionBtn
+                      <Text
+                        style={{
+                          fontFamily: theme.fonts.bold,
+                          fontSize: 28,
+                          color: theme.colors.blue[1000],
+                        }}
+                      >
+                        {displayName.charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                  <S.SmallActionBtn
+                    onPress={() => {
+                      void handlePickUserPhoto();
+                    }}
+                    disabled={isUploadingPhoto}
+                  >
+                    <S.SmallActionText>
+                      {isUploadingPhoto
+                        ? 'Enviando foto...'
+                        : 'Alterar foto de perfil'}
+                    </S.SmallActionText>
+                  </S.SmallActionBtn>
+                </View>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Nome completo</S.FieldLabel>
+                  <S.FieldInput value={nameInput} onChangeText={setNameInput} />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>E-mail</S.FieldLabel>
+                  <S.FieldInput
+                    value={emailInput}
+                    onChangeText={setEmailInput}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Telefone</S.FieldLabel>
+                  <S.FieldInput
+                    value={phoneInput}
+                    onChangeText={setPhoneInput}
+                    keyboardType="phone-pad"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Nova senha (opcional)</S.FieldLabel>
+                  <S.FieldInput
+                    value={passwordInput}
+                    onChangeText={setPasswordInput}
+                    secureTextEntry
+                    placeholder="Deixe vazio para manter a atual"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </S.FieldGroup>
+
+                <S.SavePrimaryBtn
+                  disabled={isUpdatingProfile}
                   onPress={() => {
-                    void handlePickUserPhoto();
+                    void handleSaveProfile();
                   }}
-                  disabled={isUploadingPhoto}
                 >
-                  <S.SmallActionText>
-                    {isUploadingPhoto
-                      ? 'Enviando foto...'
-                      : 'Alterar foto de perfil'}
-                  </S.SmallActionText>
-                </S.SmallActionBtn>
-              </View>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Nome completo</S.FieldLabel>
-                <S.FieldInput value={nameInput} onChangeText={setNameInput} />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>E-mail</S.FieldLabel>
-                <S.FieldInput
-                  value={emailInput}
-                  onChangeText={setEmailInput}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Telefone</S.FieldLabel>
-                <S.FieldInput
-                  value={phoneInput}
-                  onChangeText={setPhoneInput}
-                  keyboardType="phone-pad"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Nova senha (opcional)</S.FieldLabel>
-                <S.FieldInput
-                  value={passwordInput}
-                  onChangeText={setPasswordInput}
-                  secureTextEntry
-                  placeholder="Deixe vazio para manter a atual"
-                  placeholderTextColor="#94A3B8"
-                />
-              </S.FieldGroup>
-
-              <S.SavePrimaryBtn
-                disabled={isUpdatingProfile}
-                onPress={() => {
-                  void handleSaveProfile();
-                }}
-              >
-                {isUpdatingProfile ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <S.SavePrimaryBtnText>Salvar alterações</S.SavePrimaryBtnText>
-                )}
-              </S.SavePrimaryBtn>
-            </ScrollView>
-          </S.ModalSheet>
-        </S.ModalOverlay>
+                  {isUpdatingProfile ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <S.SavePrimaryBtnText>
+                      Salvar alterações
+                    </S.SavePrimaryBtnText>
+                  )}
+                </S.SavePrimaryBtn>
+              </ScrollView>
+            </S.ModalSheet>
+          </S.ModalOverlay>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL VEÍCULO */}
@@ -1336,84 +1372,93 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setVehicleModalOpen(false)}
       >
-        <S.ModalOverlay>
-          <S.ModalSheet>
-            <S.ModalHeader>
-              <S.ModalTitle>
-                {editingVehicle ? 'Editar Veículo' : 'Adicionar Veículo'}
-              </S.ModalTitle>
-              <TouchableOpacity onPress={() => setVehicleModalOpen(false)}>
-                <Text
-                  style={{
-                    fontFamily: theme.fonts.bold,
-                    color: theme.colors.blue[1000],
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <S.ModalOverlay>
+            <S.ModalSheet $bottomInset={insets.bottom}>
+              <S.ModalHeader>
+                <S.ModalTitle>
+                  {editingVehicle ? 'Editar Veículo' : 'Adicionar Veículo'}
+                </S.ModalTitle>
+                <TouchableOpacity onPress={() => setVehicleModalOpen(false)}>
+                  <Text
+                    style={{
+                      fontFamily: theme.fonts.bold,
+                      color: theme.colors.blue[1000],
+                    }}
+                  >
+                    Fechar
+                  </Text>
+                </TouchableOpacity>
+              </S.ModalHeader>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: 16 }}
+              >
+                <S.FieldGroup>
+                  <S.FieldLabel>Placa (ex: ABC1D23)</S.FieldLabel>
+                  <S.FieldInput
+                    value={plateInput}
+                    onChangeText={setPlateInput}
+                    autoCapitalize="characters"
+                    maxLength={7}
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Marca (ex: TOYOTA)</S.FieldLabel>
+                  <S.FieldInput
+                    value={brandInput}
+                    onChangeText={setBrandInput}
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Modelo (ex: COROLLA)</S.FieldLabel>
+                  <S.FieldInput
+                    value={modelInput}
+                    onChangeText={setModelInput}
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Ano</S.FieldLabel>
+                  <S.FieldInput
+                    value={yearInput}
+                    onChangeText={setYearInput}
+                    keyboardType="numeric"
+                    maxLength={4}
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Cor</S.FieldLabel>
+                  <S.FieldInput
+                    value={colorInput}
+                    onChangeText={setColorInput}
+                  />
+                </S.FieldGroup>
+
+                <S.SavePrimaryBtn
+                  disabled={isCreatingVehicle || isUpdatingVehicle}
+                  onPress={() => {
+                    void handleSaveVehicle();
                   }}
                 >
-                  Fechar
-                </Text>
-              </TouchableOpacity>
-            </S.ModalHeader>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <S.FieldGroup>
-                <S.FieldLabel>Placa (ex: ABC1D23)</S.FieldLabel>
-                <S.FieldInput
-                  value={plateInput}
-                  onChangeText={setPlateInput}
-                  autoCapitalize="characters"
-                  maxLength={7}
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Marca (ex: TOYOTA)</S.FieldLabel>
-                <S.FieldInput
-                  value={brandInput}
-                  onChangeText={setBrandInput}
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Modelo (ex: COROLLA)</S.FieldLabel>
-                <S.FieldInput
-                  value={modelInput}
-                  onChangeText={setModelInput}
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Ano</S.FieldLabel>
-                <S.FieldInput
-                  value={yearInput}
-                  onChangeText={setYearInput}
-                  keyboardType="numeric"
-                  maxLength={4}
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Cor</S.FieldLabel>
-                <S.FieldInput
-                  value={colorInput}
-                  onChangeText={setColorInput}
-                />
-              </S.FieldGroup>
-
-              <S.SavePrimaryBtn
-                disabled={isCreatingVehicle || isUpdatingVehicle}
-                onPress={() => {
-                  void handleSaveVehicle();
-                }}
-              >
-                {isCreatingVehicle || isUpdatingVehicle ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <S.SavePrimaryBtnText>Salvar veículo</S.SavePrimaryBtnText>
-                )}
-              </S.SavePrimaryBtn>
-            </ScrollView>
-          </S.ModalSheet>
-        </S.ModalOverlay>
+                  {isCreatingVehicle || isUpdatingVehicle ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <S.SavePrimaryBtnText>Salvar veículo</S.SavePrimaryBtnText>
+                  )}
+                </S.SavePrimaryBtn>
+              </ScrollView>
+            </S.ModalSheet>
+          </S.ModalOverlay>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL GARAGEM */}
@@ -1423,291 +1468,297 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setGarageModalOpen(false)}
       >
-        <S.ModalOverlay>
-          <S.ModalSheet>
-            <S.ModalHeader>
-              <S.ModalTitle>
-                {editingGarage ? 'Editar Garagem' : 'Nova Garagem'}
-              </S.ModalTitle>
-              <TouchableOpacity onPress={() => setGarageModalOpen(false)}>
-                <Text
-                  style={{
-                    fontFamily: theme.fonts.bold,
-                    color: theme.colors.blue[1000],
-                  }}
-                >
-                  Fechar
-                </Text>
-              </TouchableOpacity>
-            </S.ModalHeader>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <S.FieldGroup>
-                <S.FieldLabel>Foto de Capa (Imagem principal)</S.FieldLabel>
-                {coverImageAsset ? (
-                  <Image
-                    source={{ uri: coverImageAsset.uri }}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <S.ModalOverlay>
+            <S.ModalSheet $bottomInset={insets.bottom}>
+              <S.ModalHeader>
+                <S.ModalTitle>
+                  {editingGarage ? 'Editar Garagem' : 'Nova Garagem'}
+                </S.ModalTitle>
+                <TouchableOpacity onPress={() => setGarageModalOpen(false)}>
+                  <Text
                     style={{
-                      width: '100%',
-                      height: 130,
-                      borderRadius: 12,
-                      marginBottom: 8,
-                    }}
-                    resizeMode="cover"
-                  />
-                ) : null}
-                <S.DashedAddButton
-                  disabled={isSavingGarage}
-                  onPress={() => {
-                    void handlePickCoverImage();
-                  }}
-                >
-                  <S.DashedAddButtonText>
-                    {coverImageAsset
-                      ? 'Trocar foto de capa'
-                      : '+ Selecionar foto de capa'}
-                  </S.DashedAddButtonText>
-                </S.DashedAddButton>
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Nome da garagem</S.FieldLabel>
-                <S.FieldInput
-                  value={garageName}
-                  onChangeText={setGarageName}
-                  placeholder="Ex: Garagem Vivaz Transamérica"
-                  placeholderTextColor="#94A3B8"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Endereço completo</S.FieldLabel>
-                <S.FieldInput
-                  value={garageAddress}
-                  onChangeText={setGarageAddress}
-                  placeholder="Ex: Avenida Mário Lopes Leão, 916 - Santo Amaro"
-                  placeholderTextColor="#94A3B8"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>Descrição (opcional)</S.FieldLabel>
-                <S.FieldInput
-                  value={garageDesc}
-                  onChangeText={setGarageDesc}
-                  placeholder="Descreva detalhes da vaga..."
-                  placeholderTextColor="#94A3B8"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>
-                  Características (digite e aperte Enter)
-                </S.FieldLabel>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <S.FieldInput
-                    style={{ flex: 1 }}
-                    value={featureInput}
-                    onChangeText={setFeatureInput}
-                    placeholder="Ex: Coberta, Portão eletrônico..."
-                    placeholderTextColor="#94A3B8"
-                    returnKeyType="done"
-                    blurOnSubmit={false}
-                    onSubmitEditing={handleAddFeature}
-                  />
-                  <TouchableOpacity
-                    onPress={handleAddFeature}
-                    activeOpacity={0.8}
-                    style={{
-                      backgroundColor: theme.colors.blue[1000],
-                      height: 44,
-                      paddingHorizontal: 14,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      fontFamily: theme.fonts.bold,
+                      color: theme.colors.blue[1000],
                     }}
                   >
-                    <Text
-                      style={{
-                        fontFamily: theme.fonts.bold,
-                        fontSize: 16,
-                        color: '#FFFFFF',
-                      }}
-                    >
-                      +
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                    Fechar
+                  </Text>
+                </TouchableOpacity>
+              </S.ModalHeader>
 
-                {garageFeatures.length > 0 ? (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: 16 }}
+              >
+                <S.FieldGroup>
+                  <S.FieldLabel>Foto de Capa (Imagem principal)</S.FieldLabel>
+                  {coverImageAsset ? (
+                    <Image
+                      source={{ uri: coverImageAsset.uri }}
+                      style={{
+                        width: '100%',
+                        height: 130,
+                        borderRadius: 12,
+                        marginBottom: 8,
+                      }}
+                      resizeMode="cover"
+                    />
+                  ) : null}
+                  <S.DashedAddButton
+                    disabled={isSavingGarage}
+                    onPress={() => {
+                      void handlePickCoverImage();
+                    }}
+                  >
+                    <S.DashedAddButtonText>
+                      {coverImageAsset
+                        ? 'Trocar foto de capa'
+                        : '+ Selecionar foto de capa'}
+                    </S.DashedAddButtonText>
+                  </S.DashedAddButton>
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Nome da garagem</S.FieldLabel>
+                  <S.FieldInput
+                    value={garageName}
+                    onChangeText={setGarageName}
+                    placeholder="Ex: Garagem Vivaz Transamérica"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Endereço completo</S.FieldLabel>
+                  <S.FieldInput
+                    value={garageAddress}
+                    onChangeText={setGarageAddress}
+                    placeholder="Ex: Avenida Mário Lopes Leão, 916 - Santo Amaro"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>Descrição (opcional)</S.FieldLabel>
+                  <S.FieldInput
+                    value={garageDesc}
+                    onChangeText={setGarageDesc}
+                    placeholder="Descreva detalhes da vaga..."
+                    placeholderTextColor="#94A3B8"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>
+                    Características (digite e aperte Enter)
+                  </S.FieldLabel>
                   <View
                     style={{
                       flexDirection: 'row',
-                      flexWrap: 'wrap',
+                      alignItems: 'center',
                       gap: 8,
-                      marginTop: 8,
                     }}
                   >
-                    {garageFeatures.map((feat, idx) => (
-                      <TouchableOpacity
-                        key={`${feat}-${idx}`}
-                        onPress={() => handleRemoveFeature(idx)}
-                        activeOpacity={0.75}
+                    <S.FieldInput
+                      style={{ flex: 1 }}
+                      value={featureInput}
+                      onChangeText={setFeatureInput}
+                      placeholder="Ex: Coberta, Portão eletrônico..."
+                      placeholderTextColor="#94A3B8"
+                      returnKeyType="done"
+                      blurOnSubmit={false}
+                      onSubmitEditing={handleAddFeature}
+                    />
+                    <TouchableOpacity
+                      onPress={handleAddFeature}
+                      activeOpacity={0.8}
+                      style={{
+                        backgroundColor: theme.colors.blue[1000],
+                        height: 44,
+                        paddingHorizontal: 14,
+                        borderRadius: 12,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text
                         style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
-                          backgroundColor: '#EFF6FF',
-                          borderWidth: 1,
-                          borderColor: '#BFDBFE',
-                          borderRadius: 999,
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
+                          fontFamily: theme.fonts.bold,
+                          fontSize: 16,
+                          color: '#FFFFFF',
                         }}
                       >
-                        <Text
-                          style={{
-                            fontFamily: theme.fonts.medium,
-                            fontSize: 12,
-                            color: theme.colors.blue[1000],
-                          }}
-                        >
-                          {feat}
-                        </Text>
-                        <Text
-                          style={{
-                            fontFamily: theme.fonts.bold,
-                            fontSize: 12,
-                            color: '#DC2626',
-                          }}
-                        >
-                          ×
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                        +
+                      </Text>
+                    </TouchableOpacity>
                   </View>
-                ) : null}
-              </S.FieldGroup>
 
-              <S.FieldGroup>
-                <S.FieldLabel>
-                  Preço por Hora (R$) — deixe vazio ou 0 se não houver
-                </S.FieldLabel>
-                <S.FieldInput
-                  value={garagePriceHour}
-                  onChangeText={setGaragePriceHour}
-                  keyboardType="numeric"
-                  placeholder="Ex: 12"
-                  placeholderTextColor="#94A3B8"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>
-                  Preço por Dia (R$) — deixe vazio ou 0 se não houver
-                </S.FieldLabel>
-                <S.FieldInput
-                  value={garagePriceDay}
-                  onChangeText={setGaragePriceDay}
-                  keyboardType="numeric"
-                  placeholder="Ex: 80"
-                  placeholderTextColor="#94A3B8"
-                />
-              </S.FieldGroup>
-
-              <S.FieldGroup>
-                <S.FieldLabel>
-                  Fotos adicionais da garagem (Galeria)
-                </S.FieldLabel>
-
-                {galleryItems.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 10, paddingVertical: 4 }}
-                    style={{ marginBottom: 8 }}
-                  >
-                    {galleryItems.map((item, idx) => (
-                      <View
-                        key={`${item.uri}-${idx}`}
-                        style={{ position: 'relative' }}
-                      >
-                        <Image
-                          source={{ uri: item.uri }}
-                          style={{
-                            width: 96,
-                            height: 76,
-                            borderRadius: 10,
-                            backgroundColor: '#E2E8F0',
-                          }}
-                          resizeMode="cover"
-                        />
+                  {garageFeatures.length > 0 ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        marginTop: 8,
+                      }}
+                    >
+                      {garageFeatures.map((feat, idx) => (
                         <TouchableOpacity
-                          onPress={() => handleRemoveGalleryItem(idx)}
-                          activeOpacity={0.8}
+                          key={`${feat}-${idx}`}
+                          onPress={() => handleRemoveFeature(idx)}
+                          activeOpacity={0.75}
                           style={{
-                            position: 'absolute',
-                            top: 4,
-                            right: 4,
-                            width: 22,
-                            height: 22,
-                            borderRadius: 11,
-                            backgroundColor: 'rgba(220, 38, 38, 0.9)',
+                            flexDirection: 'row',
                             alignItems: 'center',
-                            justifyContent: 'center',
+                            gap: 6,
+                            backgroundColor: '#EFF6FF',
+                            borderWidth: 1,
+                            borderColor: '#BFDBFE',
+                            borderRadius: 999,
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
                           }}
                         >
                           <Text
                             style={{
+                              fontFamily: theme.fonts.medium,
+                              fontSize: 12,
+                              color: theme.colors.blue[1000],
+                            }}
+                          >
+                            {feat}
+                          </Text>
+                          <Text
+                            style={{
                               fontFamily: theme.fonts.bold,
                               fontSize: 12,
-                              color: '#FFFFFF',
+                              color: '#DC2626',
                             }}
                           >
                             ×
                           </Text>
                         </TouchableOpacity>
-                      </View>
-                    ))}
-                  </ScrollView>
-                ) : null}
+                      ))}
+                    </View>
+                  ) : null}
+                </S.FieldGroup>
 
-                <S.DashedAddButton
+                <S.FieldGroup>
+                  <S.FieldLabel>
+                    Preço por Hora (R$) — deixe vazio ou 0 se não houver
+                  </S.FieldLabel>
+                  <S.FieldInput
+                    value={garagePriceHour}
+                    onChangeText={setGaragePriceHour}
+                    keyboardType="numeric"
+                    placeholder="Ex: 12"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>
+                    Preço por Dia (R$) — deixe vazio ou 0 se não houver
+                  </S.FieldLabel>
+                  <S.FieldInput
+                    value={garagePriceDay}
+                    onChangeText={setGaragePriceDay}
+                    keyboardType="numeric"
+                    placeholder="Ex: 80"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </S.FieldGroup>
+
+                <S.FieldGroup>
+                  <S.FieldLabel>
+                    Fotos adicionais da garagem (Galeria)
+                  </S.FieldLabel>
+
+                  {galleryItems.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 10, paddingVertical: 4 }}
+                      style={{ marginBottom: 8 }}
+                    >
+                      {galleryItems.map((item, idx) => (
+                        <View
+                          key={`${item.uri}-${idx}`}
+                          style={{ position: 'relative' }}
+                        >
+                          <Image
+                            source={{ uri: item.uri }}
+                            style={{
+                              width: 96,
+                              height: 76,
+                              borderRadius: 10,
+                              backgroundColor: '#E2E8F0',
+                            }}
+                            resizeMode="cover"
+                          />
+                          <TouchableOpacity
+                            onPress={() => handleRemoveGalleryItem(idx)}
+                            activeOpacity={0.8}
+                            style={{
+                              position: 'absolute',
+                              top: 4,
+                              right: 4,
+                              width: 22,
+                              height: 22,
+                              borderRadius: 11,
+                              backgroundColor: 'rgba(220, 38, 38, 0.9)',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontFamily: theme.fonts.bold,
+                                fontSize: 12,
+                                color: '#FFFFFF',
+                              }}
+                            >
+                              ×
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  ) : null}
+
+                  <S.DashedAddButton
+                    disabled={isSavingGarage}
+                    onPress={() => {
+                      void handlePickGalleryImages();
+                    }}
+                  >
+                    <S.DashedAddButtonText>
+                      + Adicionar fotos da garagem
+                    </S.DashedAddButtonText>
+                  </S.DashedAddButton>
+                </S.FieldGroup>
+
+                <S.SavePrimaryBtn
                   disabled={isSavingGarage}
                   onPress={() => {
-                    void handlePickGalleryImages();
+                    void handleSaveGarage();
                   }}
                 >
-                  <S.DashedAddButtonText>
-                    + Adicionar fotos da garagem
-                  </S.DashedAddButtonText>
-                </S.DashedAddButton>
-              </S.FieldGroup>
-
-              <S.SavePrimaryBtn
-                disabled={isSavingGarage}
-                onPress={() => {
-                  void handleSaveGarage();
-                }}
-              >
-                {isSavingGarage ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <S.SavePrimaryBtnText>Salvar garagem</S.SavePrimaryBtnText>
-                )}
-              </S.SavePrimaryBtn>
-            </ScrollView>
-          </S.ModalSheet>
-        </S.ModalOverlay>
+                  {isSavingGarage ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <S.SavePrimaryBtnText>Salvar garagem</S.SavePrimaryBtnText>
+                  )}
+                </S.SavePrimaryBtn>
+              </ScrollView>
+            </S.ModalSheet>
+          </S.ModalOverlay>
+        </KeyboardAvoidingView>
       </Modal>
     </S.Container>
   );
