@@ -73,7 +73,6 @@ export default function ChatRoomDetailScreen() {
     resolvedRoomId ?? ''
   );
 
-  // Ajusta o campo de digitação acima do teclado no Android
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
@@ -125,7 +124,6 @@ export default function ChatRoomDetailScreen() {
     ensureRoom,
   ]);
 
-  // Conexão STOMP WebSocket em tempo real (sem polling repetitivo quando conectado)
   useEffect(() => {
     if (!resolvedRoomId || !env.apiUrl) return;
 
@@ -216,7 +214,6 @@ export default function ChatRoomDetailScreen() {
 
     void connectWebSocket();
 
-    // Sincroniza apenas se o WebSocket estiver offline ou ao voltar para o app
     const fallbackInterval = setInterval(() => {
       if (!isStompConnectedRef.current) {
         void queryClient.invalidateQueries({

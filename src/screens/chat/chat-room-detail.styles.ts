@@ -102,8 +102,8 @@ export const InputBarWrapper = styled.View<{
   padding: 10px 20px
     ${({ $bottomInset, $keyboardHeight }) =>
       $keyboardHeight && $keyboardHeight > 0
-        ? $keyboardHeight + 22
-        : Math.max($bottomInset, 16)}px;
+        ? $keyboardHeight + 16
+        : Math.max($bottomInset, 14)}px;
   background-color: ${({ theme }) => theme.colors.white[1100]};
   border-top-width: 1px;
   border-top-color: #e2e8f0;
