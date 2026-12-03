@@ -595,12 +595,12 @@ export const ModalOverlay = styled.View`
   justify-content: flex-end;
 `;
 
-export const ModalSheet = styled.View`
+export const ModalSheet = styled.View<{ $bottomInset: number }>`
   background-color: #ffffff;
   border-top-left-radius: 24px;
   border-top-right-radius: 24px;
-  padding: 20px;
-  max-height: 88%;
+  padding: 20px 20px ${({ $bottomInset }) => Math.max($bottomInset, 20) + 12}px;
+  max-height: 90%;
 `;
 
 export const ModalHeader = styled.View`

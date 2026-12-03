@@ -50,7 +50,7 @@ export default function LoginScreen() {
   return (
     <S.Container $topInset={insets.top} $bottomInset={insets.bottom}>
       <S.KeyboardWrapper
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <S.ScrollContent>
           <S.LogoImage source={logoImg} resizeMode="contain" />

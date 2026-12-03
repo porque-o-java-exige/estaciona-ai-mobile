@@ -17,6 +17,7 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.estacionaai.app",
+      "softwareKeyboardLayoutMode": "resize",
       "icon": "./assets/images/estaciona-ai-favicon.png",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
@@ -61,7 +62,7 @@
         "expo-build-properties",
         {
           "android": {
-            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.work.** { *; }\n-keepclassmembers class * extends androidx.work.Worker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keepclassmembers class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }"
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class androidx.work.** { *; }\n-keepclassmembers class * extends androidx.work.Worker { public <init>(android.content.Context, android.content.Context, androidx.work.WorkerParameters); }\n-keepclassmembers class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }"
           }
         }
       ],
