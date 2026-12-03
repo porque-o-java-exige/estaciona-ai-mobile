@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { onlyDigits } from '@/utils/formatters';
+import { extractNationalPhoneDigits } from '@/utils/formatters';
 
 export const registerSchema = z.object({
   name: z
@@ -19,9 +19,9 @@ export const registerSchema = z.object({
     .string()
     .min(1, 'Informe seu celular.')
     .refine((val) => {
-      const digits = onlyDigits(val);
-      return digits.length >= 10 && digits.length <= 13;
-    }, 'Digite um celular válido com DDD.'),
+      const national = extractNationalPhoneDigits(val);
+      return national.length === 11;
+    }, 'Digite o celular completo com DDD e 9 dígitos: +55 (11) 99999-9999.'),
 });
 
 export type RegisterFormData = z.infer<typeof registerSchema>;
