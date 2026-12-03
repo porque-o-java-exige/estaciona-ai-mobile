@@ -3,9 +3,11 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   ScrollView,
   useWindowDimensions,
   View,
@@ -22,7 +24,6 @@ import {
 } from '@/features/garages/hooks/use-garage-details';
 import {
   useCreateBooking,
-  useCreateVehicle,
   useMyVehicles,
 } from '@/features/bookings/hooks/use-bookings';
 import { BookingType } from '@/features/bookings/types/booking.types';
@@ -86,8 +87,6 @@ export default function GarageDescriptionScreen() {
   const { data: garage, isLoading } = useGarageDetails(id);
   const { data: rating } = useGarageRating(id);
   const { data: vehicles = [] } = useMyVehicles();
-  const { mutateAsync: createVehicle, isPending: isCreatingVehicle } =
-    useCreateVehicle();
   const { mutateAsync: createBooking, isPending: isCreatingBooking } =
     useCreateBooking();
   const { mutateAsync: openBookingChat, isPending: isOpeningChat } =
@@ -98,8 +97,6 @@ export default function GarageDescriptionScreen() {
     useState<BookingType>('HOURLY');
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [quickModel, setQuickModel] = useState('');
-  const [quickPlate, setQuickPlate] = useState('');
   const [hourlyUnits, setHourlyUnits] = useState(2);
 
   const today = useMemo(() => {
@@ -228,38 +225,31 @@ export default function GarageDescriptionScreen() {
     setActiveSlide(index);
   }
 
-  async function handleQuickAddVehicle() {
-    if (!quickModel.trim() || !quickPlate.trim()) {
-      Alert.alert(
-        'Dados incompletos',
-        'Informe o modelo e a placa do seu veículo.'
-      );
-      return;
-    }
-
-    try {
-      const created = await createVehicle({
-        model: quickModel.trim(),
-        plate: quickPlate.trim().toUpperCase(),
-      });
-      const createdId = created.vehicleId ?? created.id ?? '';
-      if (createdId) {
-        setSelectedVehicleId(createdId);
-      }
-      setQuickModel('');
-      setQuickPlate('');
-    } catch (error) {
-      Alert.alert('Erro ao cadastrar veículo', getApiErrorMessage(error));
-    }
+  function handleRedirectToProfileVehicles() {
+    setIsModalVisible(false);
+    router.push({
+      pathname: '/(main)/(tabs)/profile',
+      params: {
+        tab: 'VEICULOS',
+        openAddVehicle: 'true',
+      },
+    });
   }
 
   async function handleConfirmReservation() {
     if (!garage) return;
 
-    if (!selectedVehicleId) {
+    if (vehicles.length === 0 || !selectedVehicleId) {
       Alert.alert(
-        'Selecione um veículo',
-        'Escolha ou cadastre um veículo acima antes de confirmar a reserva.'
+        'Nenhum veículo cadastrado',
+        'Você precisa cadastrar um veículo no seu perfil antes de confirmar uma reserva.',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Cadastrar veículo',
+            onPress: handleRedirectToProfileVehicles,
+          },
+        ]
       );
       return;
     }
@@ -471,196 +461,185 @@ export default function GarageDescriptionScreen() {
         animationType="slide"
         onRequestClose={() => setIsModalVisible(false)}
       >
-        <S.ModalBackdrop>
-          <S.ModalCard $bottomInset={insets.bottom}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <S.ModalTitle>Confirmar reserva</S.ModalTitle>
-              <S.ModalSubtitle>
-                Selecione seu veículo e a data para seguir para o pagamento.
-              </S.ModalSubtitle>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <S.ModalBackdrop>
+            <S.ModalCard $bottomInset={insets.bottom}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <S.ModalTitle>Confirmar reserva</S.ModalTitle>
+                <S.ModalSubtitle>
+                  Selecione seu veículo e a data para seguir para o pagamento.
+                </S.ModalSubtitle>
 
-              <S.FieldLabel>Selecione seu veículo</S.FieldLabel>
+                <S.FieldLabel>Selecione seu veículo</S.FieldLabel>
 
-              {vehicles.length > 0 ? (
-                <S.VehicleChipRow>
-                  {vehicles.map((v) => {
-                    const vId = v.vehicleId ?? v.id ?? '';
-                    const isSelected = selectedVehicleId === vId;
-                    return (
-                      <S.VehicleChip
-                        key={vId}
-                        $selected={isSelected}
-                        onPress={() => setSelectedVehicleId(vId)}
-                      >
-                        <S.VehicleChipText $selected={isSelected}>
-                          {v.model} • {v.plate}
-                        </S.VehicleChipText>
-                      </S.VehicleChip>
-                    );
-                  })}
-                </S.VehicleChipRow>
-              ) : (
-                <S.EmptyVehicleCard>
-                  <S.ModalSubtitle style={{ marginBottom: 4 }}>
-                    Nenhum veículo cadastrado. Cadastre agora para reservar:
-                  </S.ModalSubtitle>
-                  <S.QuickVehicleRow>
-                    <S.QuickVehicleInput
-                      placeholder="Modelo (ex: Onix)"
-                      placeholderTextColor="#94A3B8"
-                      value={quickModel}
-                      onChangeText={setQuickModel}
-                    />
-                    <S.QuickVehicleInput
-                      placeholder="Placa (ABC1D23)"
-                      placeholderTextColor="#94A3B8"
-                      autoCapitalize="characters"
-                      value={quickPlate}
-                      onChangeText={setQuickPlate}
-                    />
-                  </S.QuickVehicleRow>
-                  <Button
-                    title="Salvar veículo"
-                    isLoading={isCreatingVehicle}
-                    onPress={() => {
-                      void handleQuickAddVehicle();
-                    }}
-                  />
-                </S.EmptyVehicleCard>
-              )}
-
-              {selectedBookingType === 'DAILY' ? (
-                <>
-                  <S.FieldLabel>
-                    Escolha os dias disponíveis ({selectedDateKeys.length}{' '}
-                    {selectedDateKeys.length === 1
-                      ? 'dia selecionado'
-                      : 'dias selecionados'}
-                    )
-                  </S.FieldLabel>
-
-                  <S.CalendarBox>
-                    <S.CalendarHeaderRow>
-                      <S.CalendarMonthTitle>{monthLabel}</S.CalendarMonthTitle>
-                      <S.CalendarNavGroup>
-                        <S.CalendarNavBtn
-                          onPress={() =>
-                            setCalendarMonth(
-                              (prev) =>
-                                new Date(
-                                  prev.getFullYear(),
-                                  prev.getMonth() - 1,
-                                  1
-                                )
-                            )
-                          }
+                {vehicles.length > 0 ? (
+                  <S.VehicleChipRow>
+                    {vehicles.map((v) => {
+                      const vId = v.vehicleId ?? v.id ?? '';
+                      const isSelected = selectedVehicleId === vId;
+                      return (
+                        <S.VehicleChip
+                          key={vId}
+                          $selected={isSelected}
+                          onPress={() => setSelectedVehicleId(vId)}
                         >
-                          <S.CalendarNavText>{'<'}</S.CalendarNavText>
-                        </S.CalendarNavBtn>
-                        <S.CalendarNavBtn
-                          onPress={() =>
-                            setCalendarMonth(
-                              (prev) =>
-                                new Date(
-                                  prev.getFullYear(),
-                                  prev.getMonth() + 1,
-                                  1
-                                )
-                            )
+                          <S.VehicleChipText $selected={isSelected}>
+                            {v.model} • {v.plate}
+                          </S.VehicleChipText>
+                        </S.VehicleChip>
+                      );
+                    })}
+                  </S.VehicleChipRow>
+                ) : (
+                  <S.EmptyVehicleCard>
+                    <S.ModalSubtitle style={{ marginBottom: 4 }}>
+                      Você ainda não possui veículos cadastrados. Adicione um
+                      veículo no seu perfil para continuar com a reserva:
+                    </S.ModalSubtitle>
+                    <Button
+                      title="Cadastrar veículo no perfil"
+                      onPress={handleRedirectToProfileVehicles}
+                    />
+                  </S.EmptyVehicleCard>
+                )}
+
+                {selectedBookingType === 'DAILY' ? (
+                  <>
+                    <S.FieldLabel>
+                      Escolha os dias disponíveis ({selectedDateKeys.length}{' '}
+                      {selectedDateKeys.length === 1
+                        ? 'dia selecionado'
+                        : 'dias selecionados'}
+                      )
+                    </S.FieldLabel>
+
+                    <S.CalendarBox>
+                      <S.CalendarHeaderRow>
+                        <S.CalendarMonthTitle>{monthLabel}</S.CalendarMonthTitle>
+                        <S.CalendarNavGroup>
+                          <S.CalendarNavBtn
+                            onPress={() =>
+                              setCalendarMonth(
+                                (prev) =>
+                                  new Date(
+                                    prev.getFullYear(),
+                                    prev.getMonth() - 1,
+                                    1
+                                  )
+                              )
+                            }
+                          >
+                            <S.CalendarNavText>{'<'}</S.CalendarNavText>
+                          </S.CalendarNavBtn>
+                          <S.CalendarNavBtn
+                            onPress={() =>
+                              setCalendarMonth(
+                                (prev) =>
+                                  new Date(
+                                    prev.getFullYear(),
+                                    prev.getMonth() + 1,
+                                    1
+                                  )
+                              )
+                            }
+                          >
+                            <S.CalendarNavText>{'>'}</S.CalendarNavText>
+                          </S.CalendarNavBtn>
+                        </S.CalendarNavGroup>
+                      </S.CalendarHeaderRow>
+
+                      <S.WeekDaysRow>
+                        {WEEK_DAYS.map((dayName) => (
+                          <S.WeekDayText key={dayName}>{dayName}</S.WeekDayText>
+                        ))}
+                      </S.WeekDaysRow>
+
+                      <S.DaysGrid>
+                        {calendarDays.map((slot, idx) => {
+                          if (!slot) {
+                            return <S.DayCellSlot key={`empty-${idx}`} />;
                           }
-                        >
-                          <S.CalendarNavText>{'>'}</S.CalendarNavText>
-                        </S.CalendarNavBtn>
-                      </S.CalendarNavGroup>
-                    </S.CalendarHeaderRow>
 
-                    <S.WeekDaysRow>
-                      {WEEK_DAYS.map((dayName) => (
-                        <S.WeekDayText key={dayName}>{dayName}</S.WeekDayText>
-                      ))}
-                    </S.WeekDaysRow>
+                          const isPast = slot.date.getTime() < today.getTime();
+                          const isSelected = selectedDateKeys.includes(slot.key);
+                          const isToday = slot.key === todayKey;
 
-                    <S.DaysGrid>
-                      {calendarDays.map((slot, idx) => {
-                        if (!slot) {
-                          return <S.DayCellSlot key={`empty-${idx}`} />;
-                        }
-
-                        const isPast = slot.date.getTime() < today.getTime();
-                        const isSelected = selectedDateKeys.includes(slot.key);
-                        const isToday = slot.key === todayKey;
-
-                        return (
-                          <S.DayCellSlot key={slot.key}>
-                            <S.DayCircleBtn
-                              disabled={isPast}
-                              $disabled={isPast}
-                              $selected={isSelected}
-                              $isToday={isToday}
-                              onPress={() => toggleCalendarDay(slot.key)}
-                            >
-                              <S.DayNumberText
-                                $selected={isSelected}
+                          return (
+                            <S.DayCellSlot key={slot.key}>
+                              <S.DayCircleBtn
+                                disabled={isPast}
                                 $disabled={isPast}
+                                $selected={isSelected}$isToday={isToday}
+                                onPress={() => toggleCalendarDay(slot.key)}
                               >
-                                {slot.day}
-                              </S.DayNumberText>
-                            </S.DayCircleBtn>
-                          </S.DayCellSlot>
-                        );
-                      })}
-                    </S.DaysGrid>
-                  </S.CalendarBox>
-                </>
-              ) : (
-                <S.DurationRow>
-                  <S.FieldLabel>Duração (horas)</S.FieldLabel>
+                                <S.DayNumberText
+                                  $selected={isSelected}$disabled={isPast}
+                                >
+                                  {slot.day}
+                                </S.DayNumberText>
+                              </S.DayCircleBtn>
+                            </S.DayCellSlot>
+                          );
+                        })}
+                      </S.DaysGrid>
+                    </S.CalendarBox>
+                  </>
+                ) : (
+                  <S.DurationRow>
+                    <S.FieldLabel>Duração (horas)</S.FieldLabel>
 
-                  <S.StepperControls>
-                    <S.StepperBtn
-                      onPress={() =>
-                        setHourlyUnits((prev) => Math.max(1, prev - 1))
-                      }
-                    >
-                      <S.StepperBtnText>-</S.StepperBtnText>
-                    </S.StepperBtn>
+                    <S.StepperControls>
+                      <S.StepperBtn
+                        onPress={() =>
+                          setHourlyUnits((prev) => Math.max(1, prev - 1))
+                        }
+                      >
+                        <S.StepperBtnText>-</S.StepperBtnText>
+                      </S.StepperBtn>
 
-                    <S.DurationValueText>
-                      {hourlyUnits} {hourlyUnits === 1 ? 'hora' : 'horas'}
-                    </S.DurationValueText>
+                      <S.DurationValueText>
+                        {hourlyUnits} {hourlyUnits === 1 ? 'hora' : 'horas'}
+                      </S.DurationValueText>
 
-                    <S.StepperBtn
-                      onPress={() => setHourlyUnits((prev) => prev + 1)}
-                    >
-                      <S.StepperBtnText>+</S.StepperBtnText>
-                    </S.StepperBtn>
-                  </S.StepperControls>
-                </S.DurationRow>
-              )}
+                      <S.StepperBtn
+                        onPress={() => setHourlyUnits((prev) => prev + 1)}
+                      >
+                        <S.StepperBtnText>+</S.StepperBtnText>
+                      </S.StepperBtn>
+                    </S.StepperControls>
+                  </S.DurationRow>
+                )}
 
-              <S.ModalActionsRow>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    title="Cancelar"
-                    variant="outline"
-                    onPress={() => setIsModalVisible(false)}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    title={`Reservar (R$${totalReservationAmount})`}
-                    isLoading={isCreatingBooking || isOpeningChat}
-                    onPress={() => {
-                      void handleConfirmReservation();
-                    }}
-                  />
-                </View>
-              </S.ModalActionsRow>
-            </ScrollView>
-          </S.ModalCard>
-        </S.ModalBackdrop>
+                <S.ModalActionsRow>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title="Cancelar"
+                      variant="outline"
+                      onPress={() => setIsModalVisible(false)}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      title={`Reservar (R$${totalReservationAmount})`}
+                      disabled={vehicles.length === 0}
+                      isLoading={isCreatingBooking || isOpeningChat}
+                      onPress={() => {
+                        void handleConfirmReservation();
+                      }}
+                    />
+                  </View>
+                </S.ModalActionsRow>
+              </ScrollView>
+            </S.ModalCard>
+          </S.ModalBackdrop>
+        </KeyboardAvoidingView>
       </Modal>
-      
     </S.Container>
   );
 }
